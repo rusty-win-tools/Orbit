@@ -1,5 +1,5 @@
 <p align="center"><img src="docs/images/banner.svg" width="100%" alt="Orbit illustrated with three window previews and the design board selected"></p>
-<h1 align="center">Orbit</h1>
+<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Orbit</h1>
 <p align="center">Switch windows by what you remember: a title, an app, a workspace or a screen.</p>
 <p align="center"><a href="https://github.com/rusty-win-tools/Orbit/actions/workflows/windows.yml?query=branch%3Amain">Windows downloads</a> &middot; <a href="#shortcuts">Shortcuts</a> &middot; <a href="#what-stays-on-this-pc">Privacy</a> &middot; <a href="#build-from-source">Build</a></p>
 
