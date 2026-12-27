@@ -99,6 +99,29 @@ fn cycle(windows: &[Window], from: Option<isize>, steps: usize) -> Option<isize>
     Some(windows[(pos + steps) % windows.len()].handle)
 }
 
+fn browser_keys(search: &Response, cols: usize) -> (isize, bool) {
+    // has_focus locks the same egui context as input_mut.
+    let editing = search.has_focus();
+    search.ctx.input_mut(|i| {
+        let delta = if i.consume_key(Modifiers::SHIFT, Key::Tab) {
+            -1
+        } else if i.consume_key(Modifiers::NONE, Key::Tab) {
+            1
+        } else if i.key_pressed(Key::ArrowUp) {
+            -(cols as isize)
+        } else if i.key_pressed(Key::ArrowDown) {
+            cols as isize
+        } else if !editing && i.key_pressed(Key::ArrowLeft) {
+            -1
+        } else if !editing && i.key_pressed(Key::ArrowRight) {
+            1
+        } else {
+            0
+        };
+        (delta, i.key_pressed(Key::Enter))
+    })
+}
+
 impl Orbit {
     fn new(cc: &eframe::CreationContext<'_>, shell: p::Shell) -> Self {
         let hwnd = native::window(cc);
@@ -443,24 +466,7 @@ impl Orbit {
             pos = 0;
         }
         if self.dialog.is_none() && !Popup::is_any_open(ui.ctx()) && !self.cycling {
-            let (delta, enter) = ui.input_mut(|i| {
-                let delta = if i.consume_key(Modifiers::SHIFT, Key::Tab) {
-                    -1
-                } else if i.consume_key(Modifiers::NONE, Key::Tab) {
-                    1
-                } else if i.key_pressed(Key::ArrowUp) {
-                    -(cols as isize)
-                } else if i.key_pressed(Key::ArrowDown) {
-                    cols as isize
-                } else if !search.has_focus() && i.key_pressed(Key::ArrowLeft) {
-                    -1
-                } else if !search.has_focus() && i.key_pressed(Key::ArrowRight) {
-                    1
-                } else {
-                    0
-                };
-                (delta, i.key_pressed(Key::Enter))
-            });
+            let (delta, enter) = browser_keys(&search, cols);
             if delta != 0 {
                 moved = true;
                 pos = if delta.unsigned_abs() >= order.len() {
@@ -713,6 +719,32 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn horizontal_arrows_navigate_only_outside_the_search_field() {
+        for (key, step) in [(Key::ArrowLeft, -1), (Key::ArrowRight, 1)] {
+            let input = RawInput {
+                events: vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+                ..Default::default()
+            };
+            let _ = Context::default().run(input, |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    let search = ui.text_edit_singleline(&mut String::new());
+                    search.request_focus();
+                    assert_eq!(browser_keys(&search, 3), (0, false));
+                    search.surrender_focus();
+                    assert_eq!(browser_keys(&search, 3), (step, false));
+                });
+            });
+        }
+    }
+
     fn window(id: isize) -> Window {
         Window {
             handle: id,

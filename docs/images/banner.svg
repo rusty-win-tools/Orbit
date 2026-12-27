@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 336" width="1200" height="336" font-family="Segoe UI, Arial, sans-serif" fill="#f0f5fc">
+  <title>Orbit window switcher</title>
+  <desc>Illustrated previews of an editor, a design board and a terminal. The design board is selected.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2="1">
+      <stop stop-color="#493579"/><stop offset=".54" stop-color="#1a2448"/><stop offset="1" stop-color="#355078"/>
+    </linearGradient>
+    <linearGradient id="paper" x2="1" y2="1">
+      <stop stop-color="#8b73d8"/><stop offset="1" stop-color="#dcacf7"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="336" rx="24" fill="url(#sky)"/>
+  <g stroke="#d7cbff" stroke-opacity=".3" fill="none" transform="rotate(-9 600 168)">
+    <ellipse cx="600" cy="168" rx="609" ry="124"/><ellipse cx="600" cy="168" rx="660" ry="160"/>
+  </g>
+  <rect x="70" y="28" width="1060" height="280" rx="20" fill="#090e17" stroke="#716597"/>
+  <path d="M99 50h24v17H99zM110 72v5h24V60h-5" fill="none" stroke="#b89fff" stroke-width="2.7" stroke-linejoin="round"/>
+  <text x="150" y="71" font-size="24" font-weight="600">Orbit</text>
+  <text x="236" y="70" font-size="19" fill="#a9bad0">Windows</text>
+  <rect x="963" y="46" width="141" height="35" rx="8" fill="#182436"/>
+  <text x="1034" y="70" font-size="17" text-anchor="middle">Ctrl + Alt + O</text>
+  <rect x="96" y="96" width="324" height="186" rx="14" fill="#111a28" stroke="#29394f"/>
+  <rect x="438" y="96" width="324" height="186" rx="14" fill="#252a46" stroke="#b89fff" stroke-width="3"/>
+  <rect x="780" y="96" width="324" height="186" rx="14" fill="#111a28" stroke="#29394f"/>
+  <rect x="110" y="110" width="296" height="114" rx="7" fill="#1d2a3c"/>
+  <rect x="110" y="110" width="68" height="114" rx="7" fill="#152131"/>
+  <g fill="none" stroke-width="5" stroke-linecap="round">
+    <path d="M124 127h37m-37 15h20m-20 15h31m-31 15h22m49 31h78" stroke="#40546e"/>
+    <path d="M195 128h76m-62 45h107m-91 15h51" stroke="#b89fff"/>
+    <path d="M209 143h90m-76 15h45m17 30h65" stroke="#60e6c4"/>
+    <path d="M311 143h49m-81 15h43" stroke="#ffba6e"/>
+  </g>
+  <rect x="452" y="110" width="296" height="114" rx="7" fill="url(#paper)"/>
+  <circle cx="639" cy="167" r="44" fill="#47368b"/>
+  <circle cx="574" cy="167" r="44" fill="#f8d8ac"/>
+  <path d="M539 202l68-68v68Z" fill="#7944bf"/>
+  <rect x="794" y="110" width="296" height="114" rx="7" fill="#090e17"/>
+  <g font-family="Consolas, monospace" font-size="16">
+    <text x="816" y="143" fill="#a9bad0">&gt; cargo test</text>
+    <text x="816" y="172" fill="#60e6c4">test result: ok</text>
+    <text x="816" y="201">&gt; _</text>
+  </g>
+  <g font-size="20" font-weight="600">
+    <text x="114" y="260">Editor</text><text x="456" y="260" fill="#b89fff">Design board</text><text x="798" y="260">Terminal</text>
+  </g>
+</svg>
