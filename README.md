@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/images/banner.svg" width="100%" alt="Orbit illustrated with three window previews and the design board selected"></p>
 <h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Orbit</h1>
 <p align="center">Switch windows by what you remember: a title, an app, a workspace or a screen.</p>
-<p align="center"><a href="https://github.com/rusty-win-tools/Orbit/actions/workflows/windows.yml?query=branch%3Amain">Windows downloads</a> &middot; <a href="#shortcuts">Shortcuts</a> &middot; <a href="#what-stays-on-this-pc">Privacy</a> &middot; <a href="#build-from-source">Build</a></p>
+<p align="center"><a href="https://github.com/rusty-win-tools/Orbit/releases/latest">Windows downloads</a> &middot; <a href="#shortcuts">Shortcuts</a> &middot; <a href="#what-stays-on-this-pc">Privacy</a> &middot; <a href="#build-from-source">Build</a></p>
 
 Orbit is a native Rust window switcher for Windows 10 and 11. Press
 <kbd>Alt</kbd> + <kbd>Q</kbd> to cycle through open windows, or search a grid
@@ -9,10 +9,11 @@ of live previews. Windows keeps its usual Alt+Tab shortcut by default.
 
 ## Get Orbit
 
-Open the newest successful [Windows build](https://github.com/rusty-win-tools/Orbit/actions/workflows/windows.yml?query=branch%3Amain)
-while signed in with repository access. Under **Artifacts**, choose
-`Orbit-windows-x64.zip` for Intel or AMD, or `Orbit-windows-arm64.zip` for
-Windows on Arm. Extract the archive and run `Orbit.exe`.
+Sign in with repository access and download the portable ZIP for
+[Intel or AMD (x64)](https://github.com/rusty-win-tools/Orbit/releases/latest/download/Orbit-windows-x64.zip)
+or [Windows on Arm (ARM64)](https://github.com/rusty-win-tools/Orbit/releases/latest/download/Orbit-windows-arm64.zip).
+Extract it and open `Orbit.exe`. The [latest release](https://github.com/rusty-win-tools/Orbit/releases/latest)
+also includes standalone executables and `SHA256SUMS.txt`.
 
 ## Pick the right window
 
@@ -63,5 +64,7 @@ in PowerShell to check formatting, run tests and Clippy, and verify
 
 The default is native. For a cross-build, install the matching Rust target and
 MSVC libraries, then pass `-Architecture arm64` or `-Architecture x64`. Tests
-are compiled but not executed when cross-building. Each push to `main` builds
-and runs the tests on both native Windows architectures in GitHub Actions.
+are compiled but not executed when cross-building. GitHub Actions checks pull
+requests and `main` on both native architectures. Passing `main` builds publish
+a versioned GitHub Release. [Microsoft Store packaging and submission](https://github.com/rusty-win-tools/Orbit/blob/main/store/README.md)
+use the same verified binaries.
