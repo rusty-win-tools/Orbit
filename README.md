@@ -139,6 +139,16 @@ The catalog refreshes while Orbit has focus or
 when requested. Minimized, protected or off-desktop windows may show a frozen
 or missing preview, and Windows can refuse activation.
 
+## Worksets and offline guide
+
+Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
+saved worksets and the built-in guide. Press Enter to open the first matching page.
+Choose **Build**, add pages in the order you use them, rearrange the steps and
+save a named workset. Reopen it under **Saved** and choose a step to go there.
+Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
+it never automatically runs a command. Up to 24 worksets are stored locally in
+`worksets.txt` alongside appearance settings.
+
 ## Build from source
 
 Install [stable Rust](https://rustup.rs) with rustfmt and Clippy, Visual Studio

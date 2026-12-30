@@ -529,6 +529,9 @@ impl Orbit {
             .id_salt((self.page, self.list))
             .auto_shrink([false; 2])
             .show(ui, |ui| {
+                let width = (ui.available_width()
+                    - ui.spacing().item_spacing.x * (cols - 1) as f32)
+                    / cols as f32;
                 for (group, ids) in &results.groups {
                     if !group.is_empty() {
                         ui.horizontal(|ui| {
@@ -537,9 +540,6 @@ impl Orbit {
                         });
                     }
                     for row in ids.chunks(cols) {
-                        let width = (ui.available_width()
-                            - ui.spacing().item_spacing.x * (row.len() - 1) as f32)
-                            / row.len() as f32;
                         ui.horizontal(|ui| {
                             for &i in row {
                                 let w = &self.windows[i];
