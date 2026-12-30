@@ -1,6 +1,7 @@
 use crate::{
     desktop::{self, Window},
-    project::{Approval, Bounds, Desktop, Display, Placement, Slot, State},
+    favorites::Review,
+    project::{self, Approval, Bounds, Desktop, Display, Placement, Slot, State},
 };
 use pulse_ui::native;
 use std::{
@@ -24,14 +25,16 @@ use windows::{
             IFileOpenDialog, IVirtualDesktopManager, SIGDN_FILESYSPATH, VirtualDesktopManager,
         },
     },
-    core::{HRESULT, Result as WinResult, w},
+    core::{HRESULT, PCWSTR, Result as WinResult, w},
 };
 use windows_sys::Win32::{
     Foundation::{
         CloseHandle, ERROR_NO_MORE_FILES, GetLastError, HWND, INVALID_HANDLE_VALUE, POINT, RECT,
     },
     Graphics::Gdi::*,
-    Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_SHARE_READ, GetDriveTypeW},
+    Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, GetDriveTypeW,
+    },
     System::{Diagnostics::ToolHelp::*, WindowsProgramming::DRIVE_FIXED},
     UI::WindowsAndMessaging::*,
 };
@@ -55,10 +58,10 @@ pub fn on_desktop<T>(job: impl FnOnce(&Windows) -> Result<T, String>) -> Result<
     })
 }
 
-fn file_picker(owner: isize) -> WinResult<Option<PathBuf>> {
+fn file_picker(owner: isize, title: PCWSTR) -> WinResult<Option<PathBuf>> {
     unsafe {
         let picker: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)?;
-        picker.SetTitle(w!("Choose the saved application for this restore only"))?;
+        picker.SetTitle(title)?;
         picker.SetFileTypes(&[COMDLG_FILTERSPEC {
             pszName: w!("Windows applications"),
             pszSpec: w!("*.exe"),
@@ -85,8 +88,20 @@ fn file_picker(owner: isize) -> WinResult<Option<PathBuf>> {
     }
 }
 
+fn pick(owner: isize, title: PCWSTR) -> Result<Option<PathBuf>, String> {
+    sta(|| file_picker(owner, title).map_err(|e| e.to_string()))
+}
+
+pub fn pick_favorite(owner: isize) -> Result<Option<PathBuf>, String> {
+    pick(owner, w!("Choose a trusted desktop app for Quick launch"))
+}
+
 pub fn choose(owner: isize, image: &str) -> Result<Option<Approval>, String> {
-    let Some(path) = sta(|| file_picker(owner).map_err(|e| e.to_string()))? else {
+    let Some(path) = pick(
+        owner,
+        w!("Choose the saved application for this restore only"),
+    )?
+    else {
         return Ok(None);
     };
     let approval = Approval::selected(image, path)?;
@@ -94,10 +109,15 @@ pub fn choose(owner: isize, image: &str) -> Result<Option<Approval>, String> {
     Ok(Some(approval))
 }
 
-// Check the drive and each component before following the path. Do this only
-// for paths selected by the user, never merely by reading project data.
-fn local_file(path: &Path) -> Result<fs::File, String> {
+// Check the drive and each component before following the path. Never touch
+// an executable just because it appeared in a saved list or project.
+pub fn local_file(path: &Path) -> Result<fs::File, String> {
     let path_text = path.to_str().ok_or("Invalid application path.")?;
+    if !project::launchable(path_text) {
+        return Err(
+            "Choose a desktop .exe, not a link, script, command host or network path.".into(),
+        );
+    }
     let root: Vec<_> = path_text[..3].encode_utf16().chain([0]).collect();
     if unsafe { GetDriveTypeW(root.as_ptr()) } != DRIVE_FIXED {
         return Err("Only applications on a fixed local drive can be started.".into());
@@ -111,16 +131,67 @@ fn local_file(path: &Path) -> Result<fs::File, String> {
     let file = fs::OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
         .map_err(|e| format!("Cannot open the application: {e}"))?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err("Choose a regular application file, not a link.".into());
+    }
     let real = path.canonicalize().map_err(|e| e.to_string())?;
     let real = real.to_string_lossy();
-    if !file.metadata().is_ok_and(|meta| meta.is_file())
-        || real.strip_prefix(r"\\?\").unwrap_or(&real).to_lowercase() != path_text.to_lowercase()
-    {
+    if real.strip_prefix(r"\\?\").unwrap_or(&real).to_lowercase() != path_text.to_lowercase() {
         return Err("Choose the application itself, not an alias or redirected path.".into());
     }
     Ok(file)
+}
+
+pub fn running(image: &str) -> Result<bool, String> {
+    let name = image.rsplit('\\').next().unwrap_or(image);
+    let unavailable = "Cannot check running apps. Open this app manually.";
+    unsafe {
+        let list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if list == INVALID_HANDLE_VALUE {
+            return Err(unavailable.into());
+        }
+        let mut process = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut more = Process32FirstW(list, &mut process);
+        let result = loop {
+            if more == 0 {
+                break if GetLastError() == ERROR_NO_MORE_FILES {
+                    Ok(false)
+                } else {
+                    Err(unavailable.into())
+                };
+            }
+            if desktop::wide_string(&process.szExeFile).to_lowercase() == name
+                && native::executable(process.th32ProcessID)
+                    .is_none_or(|exe| exe.to_string_lossy().to_lowercase() == image)
+            {
+                break Ok(true);
+            }
+            more = Process32NextW(list, &mut process);
+        };
+        CloseHandle(list);
+        result
+    }
+}
+
+// Keep the checked file locked against writes and replacement through spawn.
+fn spawn(path: &Path, _guard: fs::File) -> Result<(), String> {
+    std::process::Command::new(path)
+        .current_dir(path.parent().ok_or("No application folder.")?)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Unable to start the approved application: {e}"))
+}
+
+pub fn start_favorite(review: Review) -> Result<(), String> {
+    let guard = review.locked_file()?;
+    spawn(review.app().path(), guard)
 }
 
 unsafe extern "system" fn collect_monitor(
@@ -349,50 +420,16 @@ impl Desktop for Windows {
     }
 
     fn running(&self, image: &str) -> Result<bool, String> {
-        let name = image.rsplit('\\').next().unwrap_or(image);
-        let unavailable = "Cannot check running apps. Open this app manually.";
-        unsafe {
-            let list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            if list == INVALID_HANDLE_VALUE {
-                return Err(unavailable.into());
-            }
-            let mut process = PROCESSENTRY32W {
-                dwSize: size_of::<PROCESSENTRY32W>() as u32,
-                ..Default::default()
-            };
-            let mut more = Process32FirstW(list, &mut process);
-            let result = loop {
-                if more == 0 {
-                    break if GetLastError() == ERROR_NO_MORE_FILES {
-                        Ok(false)
-                    } else {
-                        Err(unavailable.into())
-                    };
-                }
-                if desktop::wide_string(&process.szExeFile).to_lowercase() == name
-                    && native::executable(process.th32ProcessID)
-                        .is_none_or(|exe| exe.to_string_lossy().to_lowercase() == image)
-                {
-                    break Ok(true);
-                }
-                more = Process32NextW(list, &mut process);
-            };
-            CloseHandle(list);
-            result
-        }
+        running(image)
     }
 
     fn start(&self, approval: &Approval) -> Result<(), String> {
         let path = approval.path();
-        let _guard = local_file(path)?;
+        let guard = local_file(path)?;
         if self.running(&path.to_string_lossy().to_lowercase())? {
             return Err("Application started since review. Review again.".into());
         }
-        std::process::Command::new(path)
-            .current_dir(path.parent().ok_or("No application folder.")?)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Unable to start the approved application: {e}"))
+        spawn(path, guard)
     }
 
     fn place(&self, window: &Window, placement: &Placement) -> Result<(), String> {

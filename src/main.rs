@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod desktop;
+mod favorites;
+mod launcher;
 mod project;
 mod restore;
 mod workspaces;
@@ -12,12 +14,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PAGES: [(&str, &str); 6] = [
+const QUICK_LAUNCH: usize = 5;
+const SHORTCUTS: usize = 6;
+const PAGES: [(&str, &str); 7] = [
     ("\u{e8a6}", "Windows"),
     ("\u{e8b7}", "Workspaces"),
     ("\u{e7f4}", "Applications"),
     ("\u{e7f8}", "Displays"),
     ("\u{e7c4}", "Desktops"),
+    ("\u{e734}", "Quick launch"),
     ("\u{e765}", "Shortcuts"),
 ];
 type Assignments = BTreeMap<String, String>;
@@ -43,6 +48,7 @@ struct Orbit {
     tab_key: Option<native::Hotkey>,
     labels: Assignments,
     projects: workspaces::Projects,
+    launcher: launcher::Launcher,
     page: usize,
     list: bool,
     query: String,
@@ -150,6 +156,7 @@ impl Orbit {
         };
         Self {
             projects: workspaces::Projects::load(&shell.dir),
+            launcher: launcher::Launcher::load(&shell.dir),
             shell,
             hwnd,
             catalog: Catalog::start(ctx),
@@ -226,6 +233,24 @@ impl Orbit {
             p::property(ui, t, "Arrows / Tab", "Select a window");
             p::property(ui, t, "Enter / Esc", "Switch / return to previous window");
             p::property(ui, t, "Ctrl+F / Ctrl+B", "Search / toggle icon rail");
+            p::property(
+                ui,
+                t,
+                "Ctrl+L",
+                "Quick launch / Windows with the same search",
+            );
+            p::property(
+                ui,
+                t,
+                "Ctrl+N / F2",
+                "Add / edit a favorite in Quick launch",
+            );
+            p::property(
+                ui,
+                t,
+                "Ctrl+Enter",
+                "Save a favorite or confirm Launch once",
+            );
             p::property(ui, t, "Ctrl+Shift+S", "Choose windows for a project layout");
             ui.separator();
             ui.label("Alt+Tab remains with Windows unless you opt in and Windows accepts the shortcut. Closing Orbit frees all shortcuts.");
@@ -417,7 +442,7 @@ impl Orbit {
             self.refresh = Instant::now();
         }
         self.was_focused = focused;
-        if self.steps > 0 || self.loading || (focused && self.page != 5) {
+        if self.steps > 0 || self.loading || (focused && self.page != SHORTCUTS) {
             if Instant::now() >= self.refresh {
                 self.catalog.refresh();
                 self.refresh = Instant::now() + Duration::from_secs(2);
@@ -431,7 +456,11 @@ impl Orbit {
             ui,
             t,
             &mut self.query,
-            "Find a window, workspace or application   Ctrl+F",
+            if self.page == 0 {
+                "Find a window   /   Ctrl+L for Quick launch"
+            } else {
+                "Find a window, workspace or application   Ctrl+F"
+            },
             &format!("{} windows", self.windows.len()),
         );
         if self.focus {
@@ -668,22 +697,28 @@ impl Orbit {
 
 impl eframe::App for Orbit {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        let previous_page = self.page;
         self.events(ctx);
         if self.projects.poll(&mut self.shell) {
             self.catalog.refresh();
         }
-        if self.dialog.is_none()
-            && !self.cycling
-            && !Popup::is_any_open(ctx)
-            && ctx.input_mut(|i| i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::S))
-        {
-            self.page = 1;
-            self.projects.capture(ctx);
+        if self.dialog.is_none() && !self.cycling && !Popup::is_any_open(ctx) {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::L)) {
+                self.page = if self.page == QUICK_LAUNCH {
+                    0
+                } else {
+                    QUICK_LAUNCH
+                };
+            } else if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::S)) {
+                self.page = 1;
+                self.projects.capture(ctx);
+            }
         }
         if self.dialog.is_none()
             && !Popup::is_any_open(ctx)
             && ctx.input(|i| i.key_pressed(Key::Escape))
             && !(self.page == 1 && self.projects.back())
+            && !(self.page == QUICK_LAUNCH && self.launcher.back())
         {
             if let Some(id) = self.previous.take() {
                 self.switch(ctx, id);
@@ -701,9 +736,38 @@ impl eframe::App for Orbit {
                 "Check shortcuts"
             },
         );
+        if previous_page == QUICK_LAUNCH && self.page != QUICK_LAUNCH {
+            self.launcher.leave();
+            self.focus = !self.cycling;
+        }
+        if self.launcher.poll(&mut self.shell) {
+            self.catalog.refresh();
+        }
         let t = self.shell.t;
         let mut visible = HashMap::new();
         p::body(t).show(ctx, |ui| {
+            if self.page == QUICK_LAUNCH {
+                if let Some(index) = self.launcher.show(
+                    ui,
+                    &mut self.shell,
+                    self.hwnd,
+                    &self.windows,
+                    &self.labels,
+                    &mut self.query,
+                ) {
+                    let w = &self.windows[index];
+                    if native::executable(w.pid)
+                        .is_some_and(|exe| exe.to_string_lossy().to_lowercase() == w.key)
+                    {
+                        self.switch(ctx, w.handle);
+                    } else {
+                        self.shell
+                            .notice("Window changed or closed. Refreshing the list.");
+                        self.catalog.refresh();
+                    }
+                }
+                return;
+            }
             p::header(ui, PAGES[self.page].1, |ui| {
                 if self.page == 1
                     && self.projects.can_capture()
@@ -713,7 +777,7 @@ impl eframe::App for Orbit {
                 {
                     self.projects.capture(ctx);
                 }
-                if self.page != 5 && !(self.page == 1 && self.projects.active) {
+                if self.page != SHORTCUTS && !(self.page == 1 && self.projects.active) {
                     if ui.button("Refresh").clicked() {
                         self.catalog.refresh();
                     }
@@ -724,7 +788,16 @@ impl eframe::App for Orbit {
                         self.list = !self.list;
                         self.save();
                     }
-                    if self.search_key.is_some() {
+                    if self.page == 0 {
+                        if ui
+                            .button("Quick launch")
+                            .on_hover_text("Search favorites   Ctrl+L")
+                            .clicked()
+                        {
+                            self.page = QUICK_LAUNCH;
+                            ctx.request_repaint();
+                        }
+                    } else if self.search_key.is_some() {
                         p::badge(ui, t, "Ctrl+Alt+O");
                     }
                 }
@@ -736,9 +809,9 @@ impl eframe::App for Orbit {
                     return;
                 }
             }
-            if self.page == 5 {
+            if self.page == SHORTCUTS {
                 ScrollArea::vertical().show(ui, |ui| self.shortcuts(ui));
-            } else {
+            } else if self.page != QUICK_LAUNCH {
                 self.browser(ui, &mut visible);
             }
         });

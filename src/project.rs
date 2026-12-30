@@ -157,22 +157,65 @@ fn valid_image(path: &str) -> bool {
             .all(|part| !part.is_empty() && !part.ends_with(['.', ' ']))
 }
 
-fn launchable(path: &str) -> bool {
+pub fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
+        )
+}
+
+pub fn launchable(path: &str) -> bool {
+    let name = path.rsplit('\\').next().unwrap_or("").to_ascii_lowercase();
     valid_image(path)
-        && !matches!(
-            path.rsplit('\\')
+        && !path.contains(hidden)
+        && !name.contains(".exe ")
+        && path[3..].split('\\').all(|component| {
+            let stem = component
+                .split('.')
                 .next()
                 .unwrap_or("")
-                .to_ascii_lowercase()
-                .as_str(),
+                .trim_end()
+                .to_ascii_lowercase();
+            !matches!(
+                stem.as_str(),
+                "con" | "prn" | "aux" | "nul" | "conin$" | "conout$"
+            ) && !stem
+                .strip_prefix("com")
+                .or_else(|| stem.strip_prefix("lpt"))
+                .is_some_and(|n| {
+                    matches!(
+                        n,
+                        "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                    )
+                })
+        })
+        && !matches!(
+            name.as_str(),
             "cmd.exe"
                 | "powershell.exe"
+                | "powershell_ise.exe"
                 | "pwsh.exe"
+                | "wsl.exe"
+                | "wt.exe"
+                | "windowsterminal.exe"
+                | "bash.exe"
+                | "sh.exe"
+                | "node.exe"
+                | "python.exe"
+                | "pythonw.exe"
+                | "python3.exe"
+                | "py.exe"
+                | "java.exe"
+                | "javaw.exe"
+                | "dotnet.exe"
                 | "mshta.exe"
                 | "wscript.exe"
                 | "cscript.exe"
                 | "rundll32.exe"
                 | "regsvr32.exe"
+                | "msbuild.exe"
+                | "control.exe"
                 | "msiexec.exe"
                 | "dllhost.exe"
                 | "explorer.exe"

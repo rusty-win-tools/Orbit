@@ -1,20 +1,29 @@
 <p align="center"><img src="docs/images/banner.svg" width="100%" alt="Orbit illustrated with three window previews and the design board selected"></p>
-<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Orbit</h1>
+<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Orbit</h1>
 <p align="center">Switch windows by what you remember: a title, an app, a workspace or a screen.</p>
-<p align="center"><a href="https://github.com/rusty-win-tools/Orbit/releases/latest">Windows downloads</a> &middot; <a href="#shortcuts">Shortcuts</a> &middot; <a href="#what-stays-on-this-pc">Privacy</a> &middot; <a href="#build-from-source">Build</a></p>
+<p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#pick-the-right-window">Pick the right window</a> &middot; <a href="#quick-launch-favorites">Quick launch favorites</a> &middot; <a href="#shortcuts">Shortcuts</a> &middot; <a href="#what-stays-on-this-pc">Data</a> &middot; <a href="#build-from-source">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Orbit/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
 Orbit is a native Rust window switcher for Windows 10 and 11. Press
 <kbd>Alt</kbd> + <kbd>Q</kbd> to cycle through open windows, or search a grid
 of live previews. Windows keeps its usual Alt+Tab shortcut by default.
+Use **Quick launch** to find a favorite app, switch to a window or review
+starting it if it's missing.
 Save a project's open windows and restore their layout from **Workspaces**.
 
-## Get Orbit
+## Windows downloads
 
-Sign in with repository access and download the portable ZIP for
-[Intel or AMD (x64)](https://github.com/rusty-win-tools/Orbit/releases/latest/download/Orbit-windows-x64.zip)
-or [Windows on Arm (ARM64)](https://github.com/rusty-win-tools/Orbit/releases/latest/download/Orbit-windows-arm64.zip).
-Extract it and open `Orbit.exe`. The [latest release](https://github.com/rusty-win-tools/Orbit/releases/latest)
-also includes standalone executables and `SHA256SUMS.txt`.
+Sign in to GitHub with access to this repository. Check **Settings > System > About > System type** if you're unsure which file to use.
+
+| Your PC | Installer | Portable |
+| --- | --- | --- |
+| Intel or AMD (x64) | [Install x64](https://github.com/rusty-win-tools/Orbit/releases/latest/download/Orbit-windows-x64.msi) | [x64 ZIP](https://github.com/rusty-win-tools/Orbit/releases/latest/download/Orbit-windows-x64.zip) |
+| Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Orbit/releases/latest/download/Orbit-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Orbit/releases/latest/download/Orbit-windows-arm64.zip) |
+
+- **Installer:** Close the app before updating. Run the MSI, then open **Rusty Orbit** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
+- **Portable:** Extract the ZIP to a folder and run `Orbit.exe`. No setup is required.
+
+The [latest release](https://github.com/rusty-win-tools/Orbit/releases/latest) includes standalone executables and checksums.
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt`.
 
 ## Pick the right window
 
@@ -32,6 +41,31 @@ separate from saved projects. Assigning a label alone never moves windows.
 Switch to **List view** to fit more titles, or **Live grid** to see previews.
 Right-click an entry to switch, minimize or request a normal close. The app
 can still ask you to save your work.
+
+## Quick launch favorites
+
+Press **Ctrl+Alt+O**, then **Ctrl+L**, or choose **Quick launch** in Orbit.
+Ctrl+L toggles between Windows and Quick launch without clearing your search.
+
+1. Choose **Add .exe…** and pick a trusted Windows desktop application on
+   a fixed local drive. Check the full path, give it a unique label and
+   choose **Save favorite**. Save up to 64 apps. Saving never starts one.
+2. Search by label, path, app group or open window title. For example,
+   `write notes` can find the Notes window of a favorite called Write.
+   Each open window gets its own **Switch** row, with the current desktop
+   first. Click a row or use the arrow keys and **Enter**.
+3. If no window matches the executable, **Launch…** opens a review.
+   Check the exact path, then choose **Launch once** or press **Ctrl+Enter**.
+   Orbit checks the file and running processes again. It won't start a
+   second copy if the app is already running in the background.
+4. Choose **Edit…** to rename, **Move up**, **Move down** or choose another
+   `.exe`, then save. **Remove…** asks for confirmation and leaves the app
+   and its windows alone.
+
+Quick launch accepts GUI applications, not shortcuts, scripts, command
+hosts, URLs, arguments, links or network paths. If an app moves or changes
+after an update, verify the new file yourself, then use **Edit… → Choose
+.exe again…** to select it again. Favorites never approve project launches.
 
 ## Save and restore a project
 
@@ -73,11 +107,14 @@ Review the per-window results, open missing windows, then **Preview again**.
 | --- | --- |
 | Hold <kbd>Alt</kbd>, tap <kbd>Q</kbd> | Cycle through windows. Release Alt to switch. |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>O</kbd> | Bring up Orbit with search ready. |
+| <kbd>Ctrl</kbd> + <kbd>L</kbd> | Toggle Quick launch and Windows, keeping the search. |
+| <kbd>Ctrl</kbd> + <kbd>N</kbd> / <kbd>F2</kbd> | In Quick launch, add a favorite or edit the selected one. |
+| <kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Save a favorite or confirm **Launch once** on its review screen. |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Choose windows for a new project while in Orbit. |
 | <kbd>Ctrl</kbd> + <kbd>F</kbd> | Focus the filter. |
 | <kbd>Tab</kbd> / <kbd>Shift</kbd> + <kbd>Tab</kbd> | Step forward or back. |
 | Arrow keys | Move through the grid. Left and Right edit the query while search has focus. |
-| <kbd>Enter</kbd> / <kbd>Esc</kbd> | Switch to the selection or return to the previous window. Esc also cancels project editing or review. |
+| <kbd>Enter</kbd> / <kbd>Esc</kbd> | Switch to the selection or review a missing favorite. Esc cancels editing or review, or returns to the previous window. |
 | <kbd>Ctrl</kbd> + <kbd>B</kbd> | Toggle the icon rail. |
 
 **Shortcuts** reports key conflicts. You can opt into Alt+Tab there if Windows
@@ -91,6 +128,13 @@ under `%LOCALAPPDATA%\Orbit`. Only when you save a project, Orbit writes the
 selected window titles, classes, executable paths, display identifiers,
 geometry and states to `projects-v1.json` in that folder. Titles can include
 document names. Projects stay local; older app groups remain independent.
+
+Quick launch stores only the ordered labels, executable paths and SHA-256
+file fingerprints in `favorites-v1.dat` in the same folder. Windows protects
+the list for your account. Orbit doesn't scan for apps or save your searches
+or launch history. It won't overwrite a list it can't verify. Repair or
+rename the file and choose **Reload favorites** to try again.
+
 The catalog refreshes while Orbit has focus or
 when requested. Minimized, protected or off-desktop windows may show a frozen
 or missing preview, and Windows can refuse activation.
@@ -109,3 +153,16 @@ are compiled but not executed when cross-building. GitHub Actions checks pull
 requests and `main` on both native architectures. Passing `main` builds publish
 a versioned GitHub Release. [Microsoft Store packaging and submission](https://github.com/rusty-win-tools/Orbit/blob/main/store/README.md)
 use the same verified binaries.
+
+### Build the Windows installer
+
+From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+
+```powershell
+.\release.ps1 -Architecture x64
+.\installer\build.ps1 -Architecture x64
+```
+
+Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
+in a temporary folder and checks the packaged executable against the ZIP before writing
+the MSI to `dist`.
