@@ -1839,6 +1839,7 @@ name = "orbit"
 version = "1.0.0"
 dependencies = [
  "pulse_ui",
+ "serde",
  "serde_json",
  "windows",
  "windows-sys 0.61.2",

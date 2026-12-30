@@ -1,5 +1,8 @@
-#![windows_subsystem = "windows"]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod desktop;
+mod project;
+mod restore;
+mod workspaces;
 use desktop::{Catalog, Previews, Window};
 use pulse_ui::{self as p, eframe, egui::*, native};
 use std::{
@@ -39,6 +42,7 @@ struct Orbit {
     cycle_key: Option<native::Hotkey>,
     tab_key: Option<native::Hotkey>,
     labels: Assignments,
+    projects: workspaces::Projects,
     page: usize,
     list: bool,
     query: String,
@@ -145,6 +149,7 @@ impl Orbit {
             None
         };
         Self {
+            projects: workspaces::Projects::load(&shell.dir),
             shell,
             hwnd,
             catalog: Catalog::start(ctx),
@@ -221,6 +226,7 @@ impl Orbit {
             p::property(ui, t, "Arrows / Tab", "Select a window");
             p::property(ui, t, "Enter / Esc", "Switch / return to previous window");
             p::property(ui, t, "Ctrl+F / Ctrl+B", "Search / toggle icon rail");
+            p::property(ui, t, "Ctrl+Shift+S", "Choose windows for a project layout");
             ui.separator();
             ui.label("Alt+Tab remains with Windows unless you opt in and Windows accepts the shortcut. Closing Orbit frees all shortcuts.");
             let mut tab = self.tab_key.is_some();
@@ -242,7 +248,8 @@ impl Orbit {
         });
         p::panel(ui, t, |ui| {
             ui.label(p::section("Workspaces"));
-            ui.label("Right-click a window to assign its application to a named workspace. This is a local grouping, not a change to Windows virtual desktops. Clear the name to unassign.");
+            ui.label("Use Save project to capture a layout. In Projects, preview a restore before moving windows on this desktop.");
+            ui.label("Right-click a window to assign its application to an app group. Grouping alone never moves windows. Clear the name to unassign.");
             if self.labels.is_empty() {
                 ui.label(p::small(t, "No saved assignments."));
             }
@@ -372,11 +379,19 @@ impl Orbit {
             }
             self.refresh = Instant::now();
         }
-        if let Some(windows) = self.catalog.result.take() {
+        if let Some(snapshot) = self.catalog.result.take() {
             self.previews.refresh_sizes();
-            if self.windows != windows {
-                self.windows = windows;
-                self.results = None;
+            match snapshot {
+                Ok(windows) if self.windows != windows => {
+                    self.windows = windows;
+                    self.results = None;
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    self.shell.notice(error);
+                    self.steps = 0;
+                    self.cycling = false;
+                }
             }
             self.loading = false;
             if self.steps > 0 {
@@ -654,9 +669,21 @@ impl Orbit {
 impl eframe::App for Orbit {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.events(ctx);
+        if self.projects.poll(&mut self.shell) {
+            self.catalog.refresh();
+        }
+        if self.dialog.is_none()
+            && !self.cycling
+            && !Popup::is_any_open(ctx)
+            && ctx.input_mut(|i| i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::S))
+        {
+            self.page = 1;
+            self.projects.capture(ctx);
+        }
         if self.dialog.is_none()
             && !Popup::is_any_open(ctx)
             && ctx.input(|i| i.key_pressed(Key::Escape))
+            && !(self.page == 1 && self.projects.back())
         {
             if let Some(id) = self.previous.take() {
                 self.switch(ctx, id);
@@ -678,7 +705,15 @@ impl eframe::App for Orbit {
         let mut visible = HashMap::new();
         p::body(t).show(ctx, |ui| {
             p::header(ui, PAGES[self.page].1, |ui| {
-                if self.page != 5 {
+                if self.page == 1
+                    && self.projects.can_capture()
+                    && p::primary(ui, t, "Save project…")
+                        .on_hover_text("Ctrl+Shift+S")
+                        .clicked()
+                {
+                    self.projects.capture(ctx);
+                }
+                if self.page != 5 && !(self.page == 1 && self.projects.active) {
                     if ui.button("Refresh").clicked() {
                         self.catalog.refresh();
                     }
@@ -694,6 +729,13 @@ impl eframe::App for Orbit {
                     }
                 }
             });
+            if self.page == 1 {
+                self.projects.tabs(ui);
+                if self.projects.active {
+                    self.projects.show(ui, &self.shell, self.hwnd, &self.labels);
+                    return;
+                }
+            }
             if self.page == 5 {
                 ScrollArea::vertical().show(ui, |ui| self.shortcuts(ui));
             } else {
@@ -750,6 +792,7 @@ mod tests {
             handle: id,
             pid: id as u32,
             title: format!("Doc {id}"),
+            class: "Editor".into(),
             key: format!("editor{id}"),
             app: "Editor".into(),
             screen: "Display 1".into(),

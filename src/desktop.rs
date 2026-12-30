@@ -29,6 +29,7 @@ pub struct Window {
     pub handle: isize,
     pub pid: u32,
     pub title: String,
+    pub class: String,
     pub app: String,
     pub key: String,
     pub screen: String,
@@ -39,7 +40,7 @@ pub struct Window {
 }
 
 impl Window {
-    fn valid(&self) -> bool {
+    pub fn valid(&self) -> bool {
         let mut pid = 0;
         unsafe { GetWindowThreadProcessId(self.handle as HWND, &mut pid) != 0 && pid == self.pid }
     }
@@ -78,31 +79,41 @@ unsafe extern "system" fn collect(hwnd: HWND, data: isize) -> i32 {
     1
 }
 
-fn display(hwnd: HWND) -> String {
+pub fn monitor_info(screen: HMONITOR) -> Option<MONITORINFOEXW> {
     let mut info = MONITORINFOEXW::default();
     info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
-    unsafe {
-        let screen = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        if GetMonitorInfoW(screen, &mut info.monitorInfo) == 0 {
-            return "Display".into();
-        }
-    }
-    let len = info
-        .szDevice
-        .iter()
-        .position(|&c| c == 0)
-        .unwrap_or(info.szDevice.len());
-    let name = String::from_utf16_lossy(&info.szDevice[..len]);
-    name.replace(r"\\.\DISPLAY", "Display ")
+    (unsafe { GetMonitorInfoW(screen, &mut info.monitorInfo) } != 0).then_some(info)
 }
 
-fn snapshot(manager: Option<&IVirtualDesktopManager>) -> Vec<Window> {
+pub fn wide_string(buffer: &[u16]) -> String {
+    let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+    String::from_utf16_lossy(&buffer[..len])
+}
+
+pub fn display_name(info: &MONITORINFOEXW) -> String {
+    wide_string(&info.szDevice).replace(r"\\.\DISPLAY", "Display ")
+}
+
+pub fn display(hwnd: HWND) -> String {
+    monitor_info(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) })
+        .as_ref()
+        .map(display_name)
+        .unwrap_or_else(|| "Display".into())
+}
+
+pub fn class_name(hwnd: HWND) -> String {
+    let mut class = [0u16; 256];
+    unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
+    wide_string(&class)
+}
+
+pub fn snapshot(manager: Option<&IVirtualDesktopManager>) -> Result<Vec<Window>, String> {
     let mut handles: Vec<(HWND, u32)> = Vec::new();
     let mut processes = HashMap::new();
-    unsafe {
-        EnumWindows(Some(collect), (&mut handles as *mut _) as isize);
+    if unsafe { EnumWindows(Some(collect), (&mut handles as *mut _) as isize) } == 0 {
+        return Err("Windows could not enumerate open windows. Try refreshing.".into());
     }
-    handles
+    Ok(handles
         .into_iter()
         .filter_map(|(hwnd, pid)| unsafe {
             let mut title = [0u16; 1024];
@@ -151,6 +162,7 @@ fn snapshot(manager: Option<&IVirtualDesktopManager>) -> Vec<Window> {
                 handle: hwnd as isize,
                 pid,
                 title,
+                class: class_name(hwnd),
                 app: app.clone(),
                 key: key.clone(),
                 screen,
@@ -160,11 +172,11 @@ fn snapshot(manager: Option<&IVirtualDesktopManager>) -> Vec<Window> {
                 search,
             })
         })
-        .collect()
+        .collect())
 }
 
 pub struct Catalog {
-    pub result: Arc<Latest<Vec<Window>>>,
+    pub result: Arc<Latest<Result<Vec<Window>, String>>>,
     refresh: mpsc::SyncSender<()>,
 }
 impl Catalog {
@@ -297,8 +309,9 @@ mod tests {
         assert!(fit(slot, SIZE::default(), 1.).is_none());
     }
     #[test]
+    #[ignore = "manual integration check: enumerates real desktop windows"]
     fn enumeration_excludes_own_process_and_hidden_shell_windows() {
-        let list = snapshot(None);
+        let list = snapshot(None).unwrap();
         assert!(
             list.iter()
                 .all(|w| w.pid != std::process::id() && !w.title.is_empty())
