@@ -34,27 +34,77 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    private static StackPanel Across(params UIElement[] children)
+    private static StackPanel Lines(params UIElement[] children)
     {
         var panel = Stack(children);
-        panel.Orientation = Orientation.Horizontal;
+        panel.Spacing = 3;
         return panel;
     }
 
-    private static Grid Split(FrameworkElement left, FrameworkElement right, bool detailFirst = false)
+    private static TextBlock Hint(string text)
     {
-        var grid = new Grid { ColumnSpacing = 16 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = detailFirst ? new(245) : new(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = detailFirst ? new(1, GridUnitType.Star) : new(280) });
+        var hint = Caption(text);
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.TextTrimming = TextTrimming.None;
+        return hint;
+    }
+
+    private static TextBlock TitleLine(string text)
+    {
+        var title = Heading(text);
+        title.TextWrapping = TextWrapping.Wrap;
+        return title;
+    }
+
+    private static TextBlock FileLocation(string path)
+    {
+        var text = Hint(path);
+        text.IsTextSelectionEnabled = true;
+        return text;
+    }
+
+    private static Grid SearchField(TextBox input)
+    {
+        input.Padding = new Thickness(34, 5, 10, 6);
+        ToolTipService.SetToolTip(input, "Focus search (Ctrl+F)");
+        return new Grid
+        {
+            Children = { input, new FontIcon { Glyph = "\uE721", FontSize = 14, HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(11, 0, 0, 0), IsHitTestVisible = false } }
+        };
+    }
+
+    // Both panes need a finite viewport for list virtualization and DWM thumbnail clipping.
+    private static Grid Split(FrameworkElement left, FrameworkElement right, bool projects = false)
+    {
+        var grid = new Grid();
+        var side = new ColumnDefinition();
+        grid.ColumnDefinitions.Add(projects ? side : new ColumnDefinition());
+        grid.ColumnDefinitions.Add(projects ? new ColumnDefinition() : side);
+        grid.RowDefinitions.Add(new RowDefinition());
+        grid.RowDefinitions.Add(new RowDefinition());
         grid.Children.Add(left);
-        Grid.SetColumn(right, 1);
         grid.Children.Add(right);
+        void Fit(double width)
+        {
+            bool narrow = width < 666;
+            side.Width = new GridLength(narrow ? 0 : projects ? Math.Clamp(width * .29, 210, 320) : Math.Clamp(width * .34, 268, 380));
+            grid.ColumnSpacing = narrow ? 0 : 12;
+            grid.RowSpacing = narrow ? 12 : 0;
+            grid.RowDefinitions[1].Height = narrow ? new GridLength(projects ? 2 : .8, GridUnitType.Star) : new GridLength(0);
+            Grid.SetColumnSpan(left, narrow ? 2 : 1);
+            Grid.SetColumn(right, narrow ? 0 : 1);
+            Grid.SetColumnSpan(right, narrow ? 2 : 1);
+            Grid.SetRow(right, narrow ? 1 : 0);
+        }
+        Fit(900);
+        grid.SizeChanged += (_, e) => Fit(e.NewSize.Width);
         return grid;
     }
 
     private static Grid Below(FrameworkElement head, FrameworkElement body)
     {
-        var grid = new Grid { RowSpacing = 14 };
+        var grid = new Grid { RowSpacing = 10 };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition());
         grid.Children.Add(head);
@@ -80,9 +130,8 @@ public sealed partial class MainWindow
         return name;
     }
 
-    private static StackPanel GroupTools(TextBox name, string original, IEnumerable<string> labels)
+    private static Panel GroupTools(TextBox name, string original, IEnumerable<string> labels)
     {
-        var tools = Across();
         var choices = new MenuFlyout();
         foreach (var label in labels.Distinct().Order())
         {
@@ -90,12 +139,11 @@ public sealed partial class MainWindow
             item.Click += (_, _) => name.Text = label;
             choices.Items.Add(item);
         }
-        if (choices.Items.Count > 0) tools.Children.Add(new Button { Content = "Use existing…", Flyout = choices });
         var reset = new Button { Content = "Revert", IsEnabled = name.Text != original };
         name.TextChanged += (_, _) => reset.IsEnabled = name.Text != original;
         reset.Click += (_, _) => name.Text = original;
-        tools.Children.Add(reset);
-        return tools;
+        return choices.Items.Count == 0 ? RustyUi.Toolbar(reset) :
+            RustyUi.Toolbar(new Button { Content = "Use existing…", Flyout = choices }, reset);
     }
 
     private static bool ShiftDown() => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
@@ -130,8 +178,9 @@ public sealed partial class MainWindow
         };
         var search = new TextBox { PlaceholderText = "Title, app, workspace, display or PID" };
         AutomationProperties.SetName(search, "Find open windows");
-        var group = new ComboBox { Width = 160 };
+        var group = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(group, "Group windows by");
+        ToolTipService.SetToolTip(group, "Group windows by");
         foreach (string title in new[] { "Recent order", "Workspace", "Application", "Display", "Desktop" })
             group.Items.Add(title);
         group.SelectedIndex = 0;
@@ -140,11 +189,25 @@ public sealed partial class MainWindow
         ListViewBase list = rows;
         AutomationProperties.SetName(rows, "Open windows");
         AutomationProperties.SetName(live, "Live previews of open windows");
-        var views = new Grid();
-        views.Children.Add(rows);
-        views.Children.Add(live);
+        static Grid WindowLine(FrameworkElement title, FrameworkElement location, TextBlock pid) =>
+            RustyUi.Cells((title, 2.3), (location, 1.6), (pid, .7));
+        var columns = RustyUi.Inset(WindowLine(RustyUi.Cell("Window", muted: true),
+            RustyUi.Cell("Location", muted: true), RustyUi.Cell("PID", true, true)));
+        columns.Padding = new(10, 5, 10, 5);
+        var empty = new ScrollViewer { Visibility = Visibility.Collapsed };
+        var views = new Grid { Children = { rows, live, empty } };
+        int liveColumns = 1;
+        void FitGrid()
+        {
+            if (live.ItemsPanelRoot is not ItemsWrapGrid tiles || live.ActualWidth < 32) return;
+            double width = live.ActualWidth - 16;
+            liveColumns = Math.Max(1, (int)(width / 210));
+            tiles.ItemWidth = Math.Floor(width / liveColumns);
+        }
+        live.Loaded += (_, _) => FitGrid();
+        live.SizeChanged += (_, _) => FitGrid();
         var details = Stack();
-        var summary = Caption("Reading open windows…");
+        var summary = Hint("Reading open windows…");
         TextBox? workspaceName = null;
         bool refreshing = false;
         async Task RequestClose(OrbitWindow w)
@@ -162,28 +225,28 @@ public sealed partial class MainWindow
             details.Children.Clear();
             if (Selected() is not OrbitWindow w)
             {
-                details.Children.Add(Wrap("Select a window to switch, minimize or assign its app to a workspace."));
+                details.Children.Add(Hint("Select a window to switch, minimize or assign its app to a workspace."));
                 return;
             }
-            details.Children.Add(Heading(w.App));
-            details.Children.Add(Wrap(w.Title));
-            details.Children.Add(Caption($"{w.Screen}  ·  {w.Desktop}"));
-            details.Children.Add(Across(
+            details.Children.Add(Lines(TitleLine(w.App), Wrap(w.Title)));
+            details.Children.Add(RustyUi.Toolbar(
                 ActionButton("Switch", () => WindowAction("switch", w), true),
-                ActionButton("Minimize", async () => { await WindowAction("minimize", w); await Refresh(); })));
-            details.Children.Add(ActionButton("Request close…", () => RequestClose(w)));
-            details.Children.Add(Caption($"Process {w.Pid}"));
+                ActionButton("Minimize", async () => { await WindowAction("minimize", w); await Refresh(); }),
+                ActionButton("Request close…", () => RequestClose(w))));
+            details.Children.Add(RustyUi.Inset(Lines(
+                RustyUi.Cells((Hint("Process ID"), 1), (RustyUi.Cell(w.Pid.ToString(), true), 1)),
+                Hint($"{w.Screen}  ·  {w.Desktop}{(w.Minimized ? "  ·  Minimized" : "")}"))));
             if (w.Key.Length == 0)
             {
                 details.Children.Add(Wrap("Windows did not expose this app's path. Workspace labels are unavailable."));
                 return;
             }
-            details.Children.Add(Wrap(w.Key));
             var name = EditGroup(w.Key, w.Group ?? "");
             workspaceName = name;
             details.Children.Add(name);
             details.Children.Add(GroupTools(name, w.Group ?? "", groupLabels.Values));
-            details.Children.Add(Wrap("Applies to this executable, not just this window. Clear to unassign. Windows stay in place."));
+            details.Children.Add(Hint("Labels apply to all windows of this app without moving them. Clear to unassign."));
+            details.Children.Add(FileLocation(w.Key));
             details.Children.Add(ActionButton("Save label", async () =>
             {
                 string value = name.Text;
@@ -213,23 +276,28 @@ public sealed partial class MainWindow
                 info.Spacing = 4;
                 if (key.Length != 0 && (key != previous || list == live))
                 {
-                    var heading = Heading(key);
-                    heading.TextTrimming = TextTrimming.CharacterEllipsis;
+                    var heading = Label(key);
+                    ToolTipService.SetToolTip(heading, key);
                     info.Children.Add(heading);
                 }
                 previous = key;
                 if (list == live)
                 {
-                    info.Width = 194;
                     info.Children.Add(ThumbnailSlot(w));
+                    info.Children.Add(Label(w.Title));
+                    info.Children.Add(Caption($"{w.App}  ·  {w.Screen}  ·  {w.Group ?? w.Desktop}"));
                 }
-                info.Children.Add(Label(w.Title));
-                info.Children.Add(Caption($"{w.App}  ·  {w.Screen}  ·  {w.Group ?? w.Desktop}{(w.Minimized ? "  ·  Minimized" : "")}"));
+                else info.Children.Add(WindowLine(
+                    Lines(Label(w.Title), Caption(w.Minimized ? $"Minimized  ·  {w.App}" : w.App)),
+                    Lines(RustyUi.Cell(w.Screen), Caption(w.Group ?? w.Desktop)), RustyUi.Cell(w.Pid.ToString(), true)));
                 Microsoft.UI.Xaml.Controls.Primitives.SelectorItem item = list == live ? new GridViewItem() : new ListViewItem();
                 item.Content = info;
                 item.Tag = w;
                 item.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 item.Padding = new(9, 8, 9, 8);
+                string location = $"{w.Screen} · {w.Desktop} · {w.Group ?? "Unassigned"}";
+                string identity = $"{w.App} · PID {w.Pid}{(w.Minimized ? " · Minimized" : "")}";
+                ToolTipService.SetToolTip(item, $"{w.Title}\n{identity}\n{location}");
                 var menu = new MenuFlyout();
                 void Option(string text, Func<Task> action)
                 {
@@ -244,18 +312,27 @@ public sealed partial class MainWindow
                 menu.Opening += (_, _) => { list.SelectedItem = item; menuOpen = true; SuspendThumbnails(); };
                 menu.Closed += (_, _) => menuOpen = false;
                 item.ContextFlyout = menu;
-                AutomationProperties.SetName(item, $"{w.Title}, {w.App}, {w.Screen}");
+                AutomationProperties.SetName(item, $"{w.Title}, {identity}, {location}");
                 if (old?.Pid == w.Pid && old.Handle == w.Handle) selected = list.Items.Count;
                 list.Items.Add(item);
             }
-            summary.Text = list.Items.Count == 0 ? "No matches. Clear the search or refresh after opening a window."
-                : $"{list.Items.Count} of {catalog.Length} windows  ·  Enter or double-click to switch";
-            if (list.Items.Count > 0)
+            bool found = list.Items.Count > 0;
+            columns.Visibility = ShowIf(found && list == rows);
+            empty.Visibility = ShowIf(!found);
+            summary.Text = found ? $"{list.Items.Count} of {catalog.Length} windows  ·  Enter or double-click to switch"
+                : $"{catalog.Length} open windows";
+            if (found)
             {
                 list.SelectedIndex = selected;
                 if (newQuery) list.ScrollIntoView(list.SelectedItem);
             }
-            else ShowDetails();
+            else
+            {
+                empty.Content = catalog.Length == 0
+                    ? RustyUi.Empty("\uE8A6", "No open windows", "Open a desktop app, then refresh Orbit.")
+                    : RustyUi.Empty("\uE721", "No matching windows", "Try another app, title or workspace. Press Esc to clear the search.");
+                ShowDetails();
+            }
         }
 
         async Task Refresh(bool automatic = false)
@@ -275,8 +352,8 @@ public sealed partial class MainWindow
 
         search.TextChanged += (_, _) => Filter(true);
         group.SelectionChanged += (_, _) => Filter();
-        var page = Below(Stack(Row(new FontIcon { Glyph = "\uE721" }, search, group), summary),
-            Split(views, Card(new ScrollViewer { Content = details })));
+        var page = Below(Stack(RustyUi.Pair(SearchField(search), group, 552, 3), summary),
+            Split(Below(columns, views), Card(new ScrollViewer { Content = details })));
         async void SwitchSelected(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
         {
             if (e.Key != VirtualKey.Enter || e.KeyStatus.WasKeyDown) return;
@@ -296,7 +373,7 @@ public sealed partial class MainWindow
             if (list.Items.Count == 0 || e.Key is not (VirtualKey.Up or VirtualKey.Down or VirtualKey.Tab)) return;
             e.Handled = true;
             int delta = e.Key == VirtualKey.Tab ? (ShiftDown() ? -1 : 1) :
-                (e.Key == VirtualKey.Up ? -1 : 1) * (list == live ? Math.Max(1, (int)(live.ActualWidth / 216)) : 1);
+                (e.Key == VirtualKey.Up ? -1 : 1) * (list == live ? liveColumns : 1);
             if (Math.Abs(delta) >= list.Items.Count) delta = Math.Sign(delta);
             list.SelectedIndex = ((list.SelectedIndex + delta) % list.Items.Count + list.Items.Count) % list.Items.Count;
             list.ScrollIntoView(list.SelectedItem);
@@ -322,7 +399,7 @@ public sealed partial class MainWindow
             foreach (FrameworkElement item in list.Items)
                 if (item.Tag is OrbitWindow w && w.Handle == selected?.Handle) list.SelectedItem = item;
         });
-        AddPage("Windows", "\uE8A6", page, () => Refresh(), Across(viewButton, ActionButton("Refresh", () => Refresh())));
+        AddPage("Windows", "\uE8A6", page, () => Refresh(), RustyUi.Toolbar(viewButton, ActionButton("Refresh", () => Refresh())));
         BuildProjects();
         ReceivePathsAsync = BuildFavorites();
         BuildGroups();
@@ -395,8 +472,10 @@ public sealed partial class MainWindow
             saveProject = null;
             saved.Children.Clear();
             review.Children.Clear();
-            review.Children.Add(Heading("Choose a project or save a layout"));
-            review.Children.Add(Wrap("Orbit remembers selected window titles, paths, positions and states locally. Missing apps are skipped unless you explicitly approve each trusted .exe for one restore."));
+            review.Children.Add(Lines(Heading("Restore a layout"),
+                Wrap("Choose a saved project to match its windows with this desktop. Check positions and approve any missing apps before restoring.")));
+            review.Children.Add(RustyUi.Inset(Lines(Heading("Save this desktop"),
+                Hint("Use Save layout or Ctrl+Shift+S. Orbit stores the selected titles, paths, positions and states on this PC."))));
             try { projects = (await CallAsync(new { op = "projects" })).Deserialize<Project[]>(OrbitJson) ?? []; }
             catch
             {
@@ -405,13 +484,18 @@ public sealed partial class MainWindow
                 throw;
             }
             loaded = true;
-            if (projects.Length == 0) saved.Children.Add(Wrap("No projects yet. Arrange your windows, then choose Save layout."));
+            if (projects.Length == 0)
+                saved.Children.Add(RustyUi.Empty("\uE8B7", "No projects yet", "Arrange your windows and choose Save layout."));
+            else saved.Children.Add(Caption($"Saved layouts  ·  {projects.Length}"));
             foreach (var p in projects)
             {
                 var button = ActionButton(p.Name, () => Work(() => Preview(p)));
-                button.Content = Stack(Label(p.Name), Caption($"{p.Count} windows  ·  Preview restore"), Caption(string.Join(", ", p.Apps)));
+                string apps = string.Join(", ", p.Apps);
+                button.Content = Lines(Label(p.Name), Caption($"{p.Count} windows  ·  Preview restore"), Caption(apps));
+                ToolTipService.SetToolTip(button, $"{p.Name}\n{apps}");
+                AutomationProperties.SetName(button, $"Preview restore for {p.Name}, {p.Count} windows, {apps}");
                 button.HorizontalAlignment = HorizontalAlignment.Stretch;
-                button.HorizontalContentAlignment = HorizontalAlignment.Left;
+                button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 var remove = new MenuFlyoutItem { Text = "Remove project…" };
                 remove.Click += async (_, _) => await GuardAsync(() => Work(() => RemoveProject(p)));
                 button.ContextFlyout = new MenuFlyout { Items = { remove } };
@@ -432,7 +516,7 @@ public sealed partial class MainWindow
             review.Children.Clear();
             var name = new TextBox { Header = "Project name", MaxLength = 48, PlaceholderText = "Name this layout" };
             review.Children.Add(name);
-            review.Children.Add(Wrap("Select up to 64 windows. Titles, executable paths and display geometry are saved on this PC."));
+            review.Children.Add(Hint("Select up to 64 windows. Titles, executable paths and display geometry are saved on this PC."));
             var choices = new List<CheckBox>();
             var labels = data.GetProperty("groups").Deserialize<string?[]>() ?? [];
             var count = Caption("");
@@ -449,9 +533,11 @@ public sealed partial class MainWindow
                 for (int i = 0; i < choices.Count; i++) choices[i].IsChecked = include(i) && remaining-- > 0;
                 UpdateCount();
             }
-            var controls = Across(
+            var controls = new List<UIElement>
+            {
                 ActionButton("Select all", () => { Select(_ => true); return Task.CompletedTask; }),
-                ActionButton("Clear", () => { Select(_ => false); return Task.CompletedTask; }));
+                ActionButton("Clear", () => { Select(_ => false); return Task.CompletedTask; })
+            };
             var groups = labels.OfType<string>().Distinct().Order().ToArray();
             if (groups.Length > 0)
             {
@@ -463,24 +549,38 @@ public sealed partial class MainWindow
                     Select(i => labels[i] == label);
                     if (string.IsNullOrWhiteSpace(name.Text)) name.Text = label;
                 };
-                controls.Children.Add(list);
+                controls.Add(list);
             }
-            review.Children.Add(controls);
-            review.Children.Add(count);
+            review.Children.Add(RustyUi.Toolbar([.. controls]));
+            var actions = new Border();
+            review.Children.Add(actions);
             foreach (var slot in data.GetProperty("slots").EnumerateArray())
             {
                 var b = slot.GetProperty("bounds");
-                var box = new CheckBox { Content = Stack(Wrap(slot.GetProperty("title").ToString()),
-                    Caption($"{Path.GetFileName(slot.GetProperty("image").ToString())}  ·  {slot.GetProperty("screen")}  ·  {slot.GetProperty("state")}"),
-                    Caption($"{b.GetProperty("width")} × {b.GetProperty("height")} at ({b.GetProperty("x")}, {b.GetProperty("y")})")) };
-                ToolTipService.SetToolTip(box, slot.GetProperty("image").ToString());
+                string image = slot.GetProperty("image").ToString();
+                string title = slot.GetProperty("title").ToString();
+                string geometry = $"{b.GetProperty("width")} × {b.GetProperty("height")} at ({b.GetProperty("x")}, {b.GetProperty("y")})";
+                string destination = $"{slot.GetProperty("screen")}  ·  {slot.GetProperty("state")}";
+                var box = new CheckBox
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Content = Lines(Wrap(title), Hint($"{Path.GetFileName(image)}  ·  {destination}"), Hint(geometry))
+                };
+                ToolTipService.SetToolTip(box, image);
+                AutomationProperties.SetName(box, $"{title}, {image}, {destination}, {geometry}");
                 box.Click += (_, _) => UpdateCount();
                 choices.Add(box);
                 review.Children.Add(box);
             }
             UpdateCount();
             foreach (var error in data.GetProperty("skipped").EnumerateArray()) review.Children.Add(Wrap(error.ToString()));
-            if (choices.Count == 0) { review.Children.Add(Wrap("No eligible windows. Open a desktop app and try again.")); return; }
+            var cancel = ActionButton("Cancel", () => Work(async () => { if (await LeaveDraft()) await Reload(); }));
+            if (choices.Count == 0)
+            {
+                review.Children.Add(RustyUi.Empty("\uE8A6", "No eligible windows", "Open a desktop app on this desktop and try again."));
+                actions.Child = RustyUi.Toolbar(ActionButton("Try again", () => Work(Capture)), cancel);
+                return;
+            }
             async Task Save()
             {
                 var ids = Enumerable.Range(0, choices.Count).Where(i => choices[i].IsChecked == true).ToArray();
@@ -494,8 +594,7 @@ public sealed partial class MainWindow
                 Notify("Project saved.", InfoBarSeverity.Success);
             }
             saveProject = Save;
-            review.Children.Insert(4, Across(ActionButton("Save project", () => Work(Save), true),
-                ActionButton("Cancel", () => Work(async () => { if (await LeaveDraft()) await Reload(); }))));
+            actions.Child = RustyUi.Toolbar(ActionButton("Save project", () => Work(Save), true), cancel, count);
             reviewPage.ChangeView(null, 0, null, true);
             DispatcherQueue.TryEnqueue(() => name.Focus(FocusState.Keyboard));
         }
@@ -515,11 +614,11 @@ public sealed partial class MainWindow
         {
             long preview = data.GetProperty("preview").GetInt64();
             review.Children.Clear();
-            review.Children.Add(Heading(p.Name));
-            review.Children.Add(Wrap("Review every match. Choosing an open window a second time clears its earlier assignment. Launch approvals cover all missing slots of that app and expire after this restore or a refresh."));
+            review.Children.Add(TitleLine(p.Name));
+            review.Children.Add(Hint("Review every match. Reusing a window clears its earlier assignment. Launch approvals cover all missing slots of that app and expire after this restore or a refresh."));
             var selectors = new Dictionary<int, ComboBox>();
             var approved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var summary = Heading("");
+            var summary = Hint("");
             void UpdateCount() => summary.Text = $"{selected.Values.Count(i => i.HasValue)} windows · {approved.Count} launches";
             review.Children.Add(summary);
             foreach (var row in data.GetProperty("rows").EnumerateArray())
@@ -528,14 +627,15 @@ public sealed partial class MainWindow
                 var b = row.GetProperty("bounds");
                 string destination = $"{row.GetProperty("display")}  ·  {b.GetProperty("width")} × {b.GetProperty("height")} at ({b.GetProperty("x")}, {b.GetProperty("y")})  ·  {row.GetProperty("state")}";
                 if (row.GetProperty("fallback").GetBoolean()) destination += "  ·  Saved display missing";
-                var content = Stack(Label(row.GetProperty("app").ToString()), Wrap(row.GetProperty("saved").ToString()), Wrap(destination));
+                var content = Stack(Lines(TitleLine(row.GetProperty("app").ToString()),
+                    Wrap(row.GetProperty("saved").ToString()), Hint(destination)));
                 var choices = row.GetProperty("choices");
                 if (choices.GetArrayLength() > 0)
                 {
                     var box = new ComboBox { Header = "Reuse", HorizontalAlignment = HorizontalAlignment.Stretch };
                     box.Items.Add(new ComboBoxItem { Content = "Skip" });
                     string original = row.GetProperty("saved").ToString();
-                    var hint = Wrap("");
+                    var hint = Hint("");
                     var titles = new Dictionary<int, string>();
                     selected.TryAdd(id, row.GetProperty("exact").GetBoolean() ? row.GetProperty("chosen").GetInt32() : null);
                     box.SelectedIndex = 0;
@@ -584,7 +684,7 @@ public sealed partial class MainWindow
                     })));
                 }
                 else content.Children.Add(Wrap(row.GetProperty("reason").ToString()));
-                review.Children.Add(Card(content));
+                review.Children.Add(RustyUi.Inset(content));
             }
             UpdateCount();
             review.Children.Add(ActionButton(approved.Count == 0 ? "Restore windows…" : "Restore and launch…", () => Work(async () =>
@@ -606,15 +706,15 @@ public sealed partial class MainWindow
                 int skipped = rows.Count(row => row.GetProperty("status").ToString() == "Skipped");
                 string totals = $"{moved} restored · {skipped} skipped · {rows.Length - moved - skipped} unconfirmed · {response.GetProperty("started")} started";
                 Notify(totals, moved + skipped == rows.Length ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
-                review.Children.Add(Heading($"Restore results · {p.Name}"));
+                review.Children.Add(TitleLine($"Restore results · {p.Name}"));
                 review.Children.Add(Wrap(totals));
                 foreach (var result in rows)
-                    review.Children.Add(Card(Stack(Label(result.GetProperty("status").ToString()),
-                        Wrap(result.GetProperty("title").ToString()), Wrap(result.GetProperty("detail").ToString()))));
+                    review.Children.Add(RustyUi.Cells((RustyUi.Badge(result.GetProperty("status").ToString()), 1),
+                        (Lines(Wrap(result.GetProperty("title").ToString()), Hint(result.GetProperty("detail").ToString())), 2.8)));
                 review.Children.Add(ActionButton("Preview again", () => Work(() => Preview(p))));
                 reviewPage.ChangeView(null, 0, null, true);
             }), true));
-            review.Children.Add(Across(ActionButton("Refresh preview", () => Work(() => Preview(p))),
+            review.Children.Add(RustyUi.Toolbar(ActionButton("Refresh preview", () => Work(() => Preview(p))),
                 ActionButton("Remove…", () => Work(() => RemoveProject(p))), ActionButton("Cancel", () => Work(Reload))));
         }
 

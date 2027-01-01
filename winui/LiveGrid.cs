@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
@@ -94,7 +95,8 @@ public sealed partial class MainWindow
         var body = Caption(!window.Here ? "Other desktop" : window.Minimized ? "Minimized" : "No preview");
         body.HorizontalAlignment = HorizontalAlignment.Center;
         body.VerticalAlignment = VerticalAlignment.Center;
-        var slot = new Border { Child = body, Height = 108, Background = (Brush)Application.Current.Resources["PreviewTint"] };
+        var slot = RustyUi.Inset(body);
+        slot.Height = 108;
         if (window.Here && !window.Minimized)
         {
             slot.Loaded += (_, _) => thumbnails.TryAdd(slot, new Thumbnail(window));
@@ -207,37 +209,49 @@ public sealed partial class MainWindow
         };
         bool installed = SetWindowSubclass(Hwnd, hotkeyProc, subclass, 0) != 0;
         var shortcuts = Stack(Heading("Global shortcuts"),
-            Wrap("Enable individually for this session. Close Orbit to release them. Alt+Q and Alt+Tab select the next listed window; releasing Alt switches to it."));
-        void Shortcut(int id, string description, VirtualKey key, uint modifiers)
+            Hint("Enable shortcuts for this session. Closing Orbit releases them. Release Alt to switch to the selected window."));
+        void Shortcut(int id, string keys, string description, VirtualKey key, uint modifiers)
         {
-            var state = Caption(installed ? "Off" : "Windows shortcut service unavailable.");
-            var toggle = new ToggleSwitch { Header = description, IsEnabled = installed };
+            var state = Hint("Windows shortcut service unavailable.");
+            state.Visibility = ShowIf(!installed);
+            var toggle = new ToggleSwitch { IsEnabled = installed };
+            AutomationProperties.SetName(toggle, $"{keys}, {description}");
             toggle.Toggled += (_, _) =>
             {
+                state.Visibility = Visibility.Collapsed;
                 if (toggle.IsOn)
                 {
                     if (RegisterHotKey(Hwnd, id, modifiers | 0x4000u, (uint)key) == 0)
                     {
                         toggle.IsOn = false;
                         state.Text = "Unavailable · Windows or another app owns this shortcut.";
+                        state.Visibility = Visibility.Visible;
                         return;
                     }
                     hotkeys.Add(id);
-                    state.Text = "Active until Orbit closes";
                 }
                 else
                 {
                     if (hotkeys.Remove(id)) UnregisterHotKey(Hwnd, id);
-                    state.Text = "Off";
                 }
             };
-            shortcuts.Children.Add(Card(Stack(toggle, state)));
+            shortcuts.Children.Add(RustyUi.Inset(Lines(Row(Label(keys), new Grid(), toggle), Hint(description), state)));
         }
-        Shortcut(find, "Ctrl+Alt+O · Find windows", VirtualKey.O, 3);
-        Shortcut(cycle, "Alt+Q · Cycle through windows", VirtualKey.Q, 1);
-        Shortcut(altTab, "Alt+Tab · Replace Windows switching when permitted", VirtualKey.Tab, 1);
-        shortcuts.Children.Add(Wrap("Ctrl+F · Focus filter    Tab / Shift+Tab · Step through matches in search    Ctrl+L · Quick launch with the same search    Ctrl+Shift+S · Save project    Ctrl+N / F2 · Add or edit favorite    Ctrl+Enter · Save favorite or confirm a reviewed launch    Esc · Cancel, clear search or return"));
-        AddPage("Shortcuts", "\uE765", new ScrollViewer { Content = shortcuts });
+        Shortcut(find, "Ctrl+Alt+O", "Find windows", VirtualKey.O, 3);
+        Shortcut(cycle, "Alt+Q", "Cycle through windows", VirtualKey.Q, 1);
+        Shortcut(altTab, "Alt+Tab", "Replace Windows switching when permitted", VirtualKey.Tab, 1);
+        var keys = Stack(Heading("In Orbit"));
+        void KeyRow(string chord, string action) =>
+            keys.Children.Add(RustyUi.Cells((Wrap(chord), 1), (Hint(action), 1.6)));
+        KeyRow("Ctrl+F", "Focus the filter");
+        KeyRow("Tab / Shift+Tab", "Step through matches in search");
+        KeyRow("Ctrl+L", "Toggle Quick launch with the same search");
+        KeyRow("Ctrl+Shift+S", "Capture a project");
+        KeyRow("Ctrl+S", "Save a project draft");
+        KeyRow("Ctrl+N / F2", "Add or edit a favorite");
+        KeyRow("Ctrl+Enter", "Save a favorite or confirm a reviewed launch");
+        KeyRow("Esc", "Cancel, clear search or return");
+        AddPage("Shortcuts", "\uE765", new ScrollViewer { Content = RustyUi.Pair(Card(shortcuts), Card(keys), 684) });
         gridTimer.Tick += async (_, _) =>
         {
             if (updating || hostClosing) return;
@@ -301,11 +315,13 @@ public sealed partial class MainWindow
             var result = await CallAsync(new { op = "groups" });
             var groups = result.Deserialize<Dictionary<string, string>>() ?? [];
             entries.Children.Clear();
-            entries.Children.Add(Wrap("Labels are shared by all windows of an executable. Use Windows to assign new apps. Editing a label never moves a window."));
-            if (groups.Count == 0) entries.Children.Add(Heading("No assigned applications"));
+            entries.Children.Add(Hint("Each label applies to all windows of one executable. Editing it never moves a window."));
+            if (groups.Count == 0)
+                entries.Children.Add(RustyUi.Empty("\uE902", "No apps assigned", "Select an open window on the Windows page and save a workspace label."));
             foreach (var group in groups.GroupBy(p => p.Value).OrderBy(g => g.Key))
             {
-                entries.Children.Add(Heading(group.Key));
+                entries.Children.Add(TitleLine(group.Key));
+                var apps = new List<FrameworkElement>();
                 foreach (var (key, current) in group)
                 {
                     var name = EditGroup(key, current);
@@ -316,9 +332,11 @@ public sealed partial class MainWindow
                         workspaceDrafts.Remove(key);
                         await Load();
                     }
-                    entries.Children.Add(Card(Stack(Label(Path.GetFileName(key)), Wrap(key), name, GroupTools(name, current, groups.Values),
-                        Across(ActionButton("Save label", () => Save(name.Text)), ActionButton("Unassign…", () => Save(""))))));
+                    AutomationProperties.SetName(name, $"Workspace for {Path.GetFileName(key)}");
+                    apps.Add(Card(Stack(Lines(Label(Path.GetFileName(key)), FileLocation(key)), name, GroupTools(name, current, groups.Values),
+                        RustyUi.Toolbar(ActionButton("Save label", () => Save(name.Text)), ActionButton("Unassign…", () => Save(""))))));
                 }
+                entries.Children.Add(RustyUi.Tiles(apps, 310, 3));
             }
         }
         AddPage("App groups", "\uE902", new ScrollViewer { Content = entries }, Load);
