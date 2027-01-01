@@ -21,9 +21,9 @@ public sealed partial class MainWindow
             Content = new ScrollViewer
             {
                 MaxHeight = Math.Max(180, Root.ActualHeight * .45),
-                Content = Stack(Heading(app.Name), Wrap(app.Path),
+                Content = Stack(TitleLine(app.Name), FileLocation(app.Path),
                     Wrap("Orbit will recheck this application and start it without arguments only if it is unchanged and not running."),
-                    Caption("Ctrl+Enter · Launch once    Esc · Cancel"))
+                    Hint("Ctrl+Enter · Launch once    Esc · Cancel"))
             },
             PrimaryButtonText = "Launch once", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
         };
@@ -48,11 +48,13 @@ public sealed partial class MainWindow
         var filter = new TextBox { PlaceholderText = "Label, path, workspace or window title" };
         favoriteSearch = filter;
         AutomationProperties.SetName(filter, "Find a favorite or open window");
-        var status = Caption("");
+        var status = Hint("");
         var entries = new ListView { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true };
         AutomationProperties.SetName(entries, "Quick launch matches");
         var details = Stack();
-        var listing = Below(Stack(filter, status), Split(entries, Card(new ScrollViewer { Content = details })));
+        var empty = new ScrollViewer { Visibility = Visibility.Collapsed };
+        var listing = Below(Stack(SearchField(filter), status),
+            Split(new Grid { Children = { entries, empty } }, Card(new ScrollViewer { Content = details })));
         var editor = new ScrollViewer { Visibility = Visibility.Collapsed };
         var page = new Grid { Children = { listing, editor } };
         Favorite[] apps = [];
@@ -94,28 +96,33 @@ public sealed partial class MainWindow
             details.Children.Clear();
             if (Selected() is not { } hit)
             {
-                details.Children.Add(Wrap(!available ? "Reload favorites to check this list again." :
-                    apps.Length == 0 ? "Choose a trusted desktop application. Saving a favorite never starts it." : "No match. Try another app, workspace or title."));
+                details.Children.Add(Hint(!available ? "Reload favorites to check this list again." :
+                    "Switch to a running window or review its executable before launching. Saving a favorite never starts it."));
                 return;
             }
             var app = hit.App;
-            details.Children.Add(Heading(app.Name));
-            if (groupLabels.TryGetValue(app.Path, out var group)) details.Children.Add(Caption(group));
-            details.Children.Add(Wrap(app.Path));
-            if (hit.Window is { } w) details.Children.Add(Wrap($"{w.Title}\n{w.Screen} · {w.Desktop} · PID {w.Pid}"));
+            details.Children.Add(TitleLine(app.Name));
+            if (groupLabels.TryGetValue(app.Path, out var group)) details.Children.Add(Hint($"Workspace  ·  {group}"));
+            if (hit.Window is { } w)
+                details.Children.Add(Lines(Wrap(w.Title), Hint($"{w.Screen} · {w.Desktop} · PID {w.Pid}")));
             details.Children.Add(ActionButton(hit.Window == null ? "Review launch…" : "Switch to window", () => Work(() => Open(hit)), true));
-            details.Children.Add(Across(ActionButton("Edit…", () => Work(() => Edit(app))),
+            details.Children.Add(FileLocation(app.Path));
+            details.Children.Add(RustyUi.Toolbar(ActionButton("Edit…", () => Work(() => Edit(app))),
                 ActionButton("Remove…", () => Work(() => Remove(app)))));
             int index = Array.IndexOf(apps, app);
-            var order = Across();
             async Task Move(string op)
             {
                 await CallAsync(new { op, path = app.Path });
                 await Reload(app.Path);
             }
-            if (index > 0) order.Children.Add(ActionButton("Move up", () => Work(() => Move("earlier"))));
-            if (index < apps.Length - 1) order.Children.Add(ActionButton("Move down", () => Work(() => Move("later"))));
-            details.Children.Add(order);
+            if (apps.Length > 1)
+            {
+                var up = ActionButton("Move up", () => Work(() => Move("earlier")));
+                var down = ActionButton("Move down", () => Work(() => Move("later")));
+                up.IsEnabled = index > 0;
+                down.IsEnabled = index < apps.Length - 1;
+                details.Children.Add(Lines(Caption($"Position {index + 1} of {apps.Length}"), RustyUi.Toolbar(up, down)));
+            }
         }
 
         void Render(string? keep = null, long? handle = null)
@@ -131,8 +138,8 @@ public sealed partial class MainWindow
                 var row = new ListViewItem
                 {
                     Tag = new FavoriteHit(app, window), HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    Content = Row(new FontIcon { Glyph = window == null ? "\uE734" : "\uE8A6" },
-                        Stack(Label(title), Caption(where)), Caption(action)), Padding = new(10)
+                    Content = Row(new FontIcon { Glyph = window == null ? "\uE734" : "\uE8A6", FontSize = 16 },
+                        Lines(Label(title), Caption(where)), RustyUi.Badge(action)), Padding = new(10, 8, 10, 8)
                 };
                 AutomationProperties.SetName(row, $"{action} · {title} · {where}");
                 ToolTipService.SetToolTip(row, $"{title}\n{app.Path}");
@@ -148,13 +155,20 @@ public sealed partial class MainWindow
                 foreach (var w in windows)
                     if (Matches(filter.Text, $"{common} {w.App} {w.Title} {w.Screen} {w.Desktop} {w.Pid}")) Add(app, w);
             }
+            empty.Visibility = ShowIf(entries.Items.Count == 0);
             if (entries.Items.Count > 0)
             {
                 entries.SelectedIndex = Math.Max(0, selected);
                 entries.ScrollIntoView(entries.SelectedItem);
             }
-            else ShowDetails();
-            status.Text = $"{entries.Items.Count} matches · {apps.Length} of 64 favorites · ↑ ↓ Choose · Enter Switch or review · F2 Edit";
+            else
+            {
+                empty.Content = apps.Length == 0
+                    ? RustyUi.Empty("\uE734", "No favorites yet", "Choose Add .exe or press Ctrl+N to save a trusted desktop app.")
+                    : RustyUi.Empty("\uE721", "No matching favorites", "Try a label, path or window title. Press Esc to clear the search.");
+                ShowDetails();
+            }
+            status.Text = $"{apps.Length} of 64 favorites  ·  {entries.Items.Count} matches  ·  ↑ ↓ Choose  ·  Enter Switch or review  ·  F2 Edit";
         }
 
         void CloseEditor()
@@ -177,6 +191,7 @@ public sealed partial class MainWindow
             select ??= Selected()?.App.Path;
             available = false;
             apps = [];
+            empty.Visibility = Visibility.Collapsed;
             entries.Items.Clear();
             details.Children.Clear();
             status.Text = "Reading favorites and open windows…";
@@ -224,7 +239,7 @@ public sealed partial class MainWindow
             dirtyFavorite = true;
             bool replace = old == null;
             var label = new TextBox { Header = "Favorite label", Text = chosen.Name, MaxLength = 48 };
-            var path = Wrap(chosen.Path);
+            var path = FileLocation(chosen.Path);
             int position = old == null ? apps.Length : Array.IndexOf(apps, old);
             int count = apps.Length + (old == null ? 1 : 0);
             var order = Caption("");
@@ -249,17 +264,18 @@ public sealed partial class MainWindow
                 Notify("Favorite saved. No application was started.", InfoBarSeverity.Success);
             }
             saveChanges = Save;
-            var actions = Across(ActionButton("Save favorite", () => Work(Save), true), ActionButton("Cancel", () => Work(CancelEdit)));
-            if (old != null) actions.Children.Add(ActionButton("Remove…", () => Work(() => Remove(old))));
-            editor.Content = Card(Stack(Heading(old == null ? "New favorite" : "Edit favorite"), label, Across(order, up, down),
-                Heading("Application"), path, ActionButton("Choose .exe again…", () => Work(async () =>
+            var actions = new List<UIElement> { ActionButton("Save favorite", () => Work(Save), true), ActionButton("Cancel", () => Work(CancelEdit)) };
+            if (old != null) actions.Add(ActionButton("Remove…", () => Work(() => Remove(old))));
+            var fields = Stack(Heading(old == null ? "New favorite" : "Edit favorite"), label, order, RustyUi.Toolbar(up, down));
+            var executable = RustyUi.Inset(Stack(Heading("Application"), path, ActionButton("Choose .exe again…", () => Work(async () =>
                 {
                     if (await Pick() is not Favorite next) return;
                     chosen = next;
                     path.Text = next.Path;
                     replace = true;
-                })), Wrap("Save only an app you trust. Saving never launches it. Choose the .exe again after an update."),
-                actions, Caption("Ctrl+Enter · Save    Esc · Cancel")));
+                })), Hint("Save only an app you trust. Saving never launches it. Choose the .exe again after an update.")));
+            editor.Content = Card(Stack(RustyUi.Pair(fields, executable, 630), RustyUi.Toolbar([.. actions]),
+                Hint("Ctrl+Enter · Save    Esc · Cancel")));
             listing.Visibility = Visibility.Collapsed;
             editor.Visibility = Visibility.Visible;
             DispatcherQueue.TryEnqueue(() => { label.Focus(FocusState.Keyboard); label.SelectAll(); });
@@ -313,7 +329,7 @@ public sealed partial class MainWindow
             if (hostIndex == 2 && saveChanges is { } save) await GuardAsync(() => Work(save));
         });
         AddPage("Quick launch", "\uE734", page, () => dirtyFavorite ? Task.CompletedTask : Work(() => Reload()),
-            Across(ActionButton("Reload favorites", () => Work(() => Reload())), ActionButton("Add .exe…", () => Work(() => Edit(null)), true)));
+            RustyUi.Toolbar(ActionButton("Reload favorites", () => Work(() => Reload())), ActionButton("Add .exe…", () => Work(() => Edit(null)), true)));
         return async inputs =>
         {
             if (dirtyFavorite || favoriteBusy || restoring || projectBusy)
